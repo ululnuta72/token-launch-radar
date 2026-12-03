@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Launch Radar</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="sweep" aria-hidden="true"></span>
+    <div>
+      <h1>Token Launch Radar</h1>
+      <p class="sub">Protocols that record no token yet, ranked by what a launch would be worth</p>
+    </div>
+  </div>
+  <div class="snapshot" id="snapshot-line"></div>
+</header>
+
+<section class="stats" id="stats"></section>
+
+<div class="layout">
+  <main class="board-panel">
+    <div class="controls">
+      <input id="q" type="search" placeholder="Search protocol or slug" aria-label="Search">
+      <select id="cat" aria-label="Category"></select>
+      <select id="chain" aria-label="Chain"></select>
+      <label class="toggle"><input id="watch" type="checkbox"> Watchlist only</label>
+      <select id="sort" aria-label="Sort by">
+        <option value="rank">Sort: implied value</option>
+        <option value="tvl">Sort: TVL</option>
+        <option value="ch7">Sort: 7-day growth</option>
+        <option value="age">Sort: longest without a token</option>
+      </select>
+      <span class="count" id="count"></span>
+    </div>
+    <table class="board">
+      <thead>
+        <tr>
+          <th class="num">Rank</th>
+          <th>Protocol</th>
+          <th>Category</th>
+          <th>Chains</th>
+          <th class="num">TVL</th>
+          <th class="num">7d</th>
+          <th class="num">No-token age</th>
+          <th class="num">Implied value</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p class="hint">Select any row for its value breakdown and farm plan. “Records no token” means the snapshot's record carries none — it is not proof that none exists.</p>
+  </main>
+
+  <aside class="model-panel">
+    <h2>How the value is derived</h2>
+    <p class="formula">implied value = TVL × category ratio × growth × age</p>
+    <ul class="model-notes">
+      <li><strong>Category ratio</strong> is measured from the snapshot itself: the median market-cap-to-TVL ratio of protocols in the same category whose token already trades. Categories with fewer than three trading samples use the global median.</li>
+      <li><strong>Growth</strong> follows the recorded seven-day TVL change, damped so a hot week helps but cannot dominate.</li>
+      <li><strong>Age</strong> rewards a protocol that has run longer with no token recorded, up to six years.</li>
+      <li>Wrapped, staked and bridged products of tokens that already trade are left off the board, as are exchange products — the radar ranks protocols still to launch, not wrappers of launches that happened.</li>
+    </ul>
+    <h3>The yardstick: trading protocols by category</h3>
+    <table class="yard">
+      <thead><tr><th>Category</th><th class="num">Median mcap/TVL</th><th class="num">Samples</th></tr></thead>
+      <tbody id="yard"></tbody>
+    </table>
+    <p class="hint" id="yard-note"></p>
+  </aside>
+</div>
+
+<div class="drawer-backdrop" id="backdrop" hidden></div>
+<aside class="drawer" id="drawer" hidden aria-label="Protocol detail">
+  <button class="close" id="close" aria-label="Close detail">×</button>
+  <div id="detail"></div>
+</aside>
+
+<footer>
+  <p>Implied values are this radar's own estimates from one sealed snapshot, not a prediction that a token will launch. Farm plans assume a token may never come: size positions so the activity is worthwhile either way.</p>
+</footer>
+
+<script src="../data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
