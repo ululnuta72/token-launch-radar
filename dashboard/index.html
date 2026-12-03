@@ -57,9 +57,9 @@
     <h2>How the value is derived</h2>
     <p class="formula">implied value = TVL × category ratio × growth × age</p>
     <ul class="model-notes">
-      <li><strong>Category ratio</strong> is measured from the snapshot itself: the median market-cap-to-TVL ratio of protocols in the same category whose token already trades. Categories with fewer than three trading samples use the global median.</li>
-      <li><strong>Growth</strong> follows the recorded seven-day TVL change, damped so a hot week helps but cannot dominate.</li>
-      <li><strong>Age</strong> rewards a protocol that has run longer with no token recorded, up to six years.</li>
+      <li><strong>Category ratio</strong> is measured from the snapshot itself: the median market-cap-to-TVL ratio of protocols in the same category whose token already trades, shrunk toward the global median when a category has few trading samples. Each detail view names the trading peers behind its ratio.</li>
+      <li><strong>Growth</strong> follows the recorded seven-day TVL change through a saturating curve, so momentum separates neighbours but one hot week cannot dominate.</li>
+      <li><strong>Age</strong> rewards a protocol that has run longer with no token recorded, with diminishing returns as it saturates toward its cap.</li>
       <li>Wrapped, staked and bridged products of tokens that already trade are left off the board, as are exchange products — the radar ranks protocols still to launch, not wrappers of launches that happened.</li>
     </ul>
     <h3>The yardstick: trading protocols by category</h3>

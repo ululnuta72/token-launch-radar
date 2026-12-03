@@ -8,12 +8,15 @@
 // The category ratio is measured, not assumed: for every protocol whose token
 // already trades (a market cap is recorded), the snapshot gives mcap / TVL.
 // The median of those ratios inside the protocol's category is the yardstick
-// for a pre-token protocol in the same category; categories with fewer than
-// three trading samples fall back to the global median. The growth adjustment
-// follows the recorded seven-day TVL change, and the age adjustment rewards a
-// protocol that has run longer with no token recorded. Wrapped, staked and
-// bridged products of tokens that already trade are left off the board, the
-// same separation the watchlist rule makes.
+// for a pre-token protocol in the same category, shrunk toward the global
+// median in proportion to how few trading samples the category has, so a
+// category measured from one or two tokens cannot set an extreme ratio on
+// its own. The growth adjustment follows the recorded seven-day TVL change
+// through a saturating curve, and the age adjustment rewards a protocol that
+// has run longer with no token recorded, with diminishing returns. Wrapped,
+// staked and bridged products of tokens that already trade are left off the
+// board, the same separation the watchlist rule makes, and each row names
+// the already-trading peers its ratio was measured from.
 
 export interface Protocol {
   slug: string;
@@ -43,6 +46,12 @@ export interface BoardRow {
   farm_steps: string[];
 }
 
+export interface TradingPeer {
+  name: string;
+  mcap: number;
+  ratio: number;
+}
+
 export interface RadarRow {
   rank: number;
   slug: string;
@@ -53,12 +62,14 @@ export interface RadarRow {
   ch7: number | null;
   ageYears: number | null;
   ratio: number;
+  ratioCat: number | null;
   ratioN: number;
   ratioGlobal: boolean;
   gAdj: number;
   aAdj: number;
   val: number;
   watch: boolean;
+  peers: TradingPeer[];
   steps: string[];
 }
 
@@ -176,27 +187,48 @@ export function measureRatios(protocols: Protocol[]): RatioTable {
   return { global: round4(global), byCategory, yardstick, tradingCount: all.length };
 }
 
-function ratioFor(p: Protocol, table: RatioTable): { ratio: number; n: number; global: boolean } {
+/**
+ * The ratio applied to a pre-token protocol: its category's median mcap/TVL
+ * shrunk toward the global median in log space with weight n/(n+8), where n
+ * is the category's trading-sample count. Log space keeps one extreme
+ * sample (a category measured from a single token trading at 3x TVL) from
+ * dragging the applied ratio far from the global figure, while a category
+ * with many samples keeps close to its own median.
+ */
+function ratioFor(
+  p: Protocol,
+  table: RatioTable,
+): { ratio: number; catRatio: number | null; n: number; global: boolean } {
   const cat = p.category ?? 'Uncategorised';
   const hit = table.byCategory.get(cat);
-  if (hit !== undefined && hit.n >= 3) return { ratio: hit.ratio, n: hit.n, global: false };
-  return { ratio: table.global, n: hit?.n ?? 0, global: true };
+  if (hit === undefined) return { ratio: table.global, catRatio: null, n: 0, global: true };
+  const shrunk = Math.exp((hit.n * Math.log(hit.ratio) + 8 * Math.log(table.global)) / (hit.n + 8));
+  return { ratio: round4(clamp(shrunk, 0.02, 3)), catRatio: hit.ratio, n: hit.n, global: false };
 }
 
-/** Seven-day TVL growth, damped: +80% earns x1.32, -40% costs x0.84. */
+/**
+ * Seven-day TVL growth through a saturating curve: +18% earns about x1.19,
+ * -14% costs about x0.85, and no single week moves the value by more than
+ * x1.35 or below x0.65, so momentum separates neighbours without letting
+ * one hot week outrank a protocol ten times its size.
+ */
 export function growthAdjustment(change7d: number | null): number {
   if (change7d === null || !Number.isFinite(change7d)) return 1;
-  return round4(1 + clamp(change7d, -40, 80) / 250);
+  return round4(1 + 0.35 * Math.tanh(change7d / 30));
 }
 
-/** Years tracked with no token recorded, up to x1.30 at six years. */
+/**
+ * Years tracked with no token recorded, saturating toward x1.30: the first
+ * year of survival counts most, and a six-year protocol earns only a little
+ * more than a three-year one.
+ */
 export function ageAdjustment(listedAt: string | null, asOf: string): { adj: number; years: number | null } {
   if (listedAt === null) return { adj: 1, years: null };
   const start = Date.parse(`${listedAt}T00:00:00Z`);
   const end = Date.parse(`${asOf}T00:00:00Z`);
   if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return { adj: 1, years: null };
   const years = (end - start) / (365.25 * 24 * 3600 * 1000);
-  return { adj: round4(1 + Math.min(years, 6) * 0.05), years: round4(years) };
+  return { adj: round4(1 + 0.3 * (1 - Math.exp(-years / 2.5))), years: round4(years) };
 }
 
 function money(n: number): string {
@@ -220,22 +252,39 @@ interface FarmContext {
   name: string;
   chain: string;
   chains: string;
+  chainCount: number;
   amt: string;
   half: string;
   gas: string;
   weeks: number;
+  tvlNow: string;
+  exitTvl: string;
+  budget: string;
+  attention: string;
 }
 
 function farmContext(p: Protocol): FarmContext {
   const amt = capitalFor(p.tvl_usd);
+  const weeks = p.tvl_usd >= 200_000_000 ? 8 : 6;
+  const chain = p.chains[0] ?? '';
+  // Fees over the whole plan: a handful of deposits, top-ups and claims at
+  // the chain's typical cost, plus the capital itself and its one top-up.
+  const fees = chain === 'Ethereum' ? 120 : chain === 'Bitcoin' ? 40 : 15;
+  const budget = amt + amt / 2 + fees;
+  const attentionMinutes = 30 + weeks * 5 + 20;
   return {
     name: p.name,
-    chain: p.chains[0] ?? 'its main chain',
+    chain: chain || 'its main chain',
     chains: p.chains.slice(0, 3).join(', ') || 'its main chain',
+    chainCount: p.chains.length,
     amt: money(amt),
     half: money(amt / 2),
-    gas: gasFor(p.chains[0] ?? ''),
-    weeks: p.tvl_usd >= 200_000_000 ? 8 : 6,
+    gas: gasFor(chain),
+    weeks,
+    tvlNow: money(p.tvl_usd),
+    exitTvl: money((p.tvl_usd * 2) / 3),
+    budget: money(budget),
+    attention: `about ${Math.round(attentionMinutes / 15) / 4} hours`,
   };
 }
 
@@ -356,23 +405,63 @@ export function farmSteps(p: Protocol): string[] {
   const ctx = farmContext(p);
   const cat = p.category ?? '';
   const family = FARM_FAMILIES.find((f) => f.match.includes(cat));
-  return family === undefined ? genericSteps(ctx) : family.steps(ctx);
+  const steps = family === undefined ? genericSteps(ctx) : family.steps(ctx);
+  // Two closing steps written from this protocol's own snapshot figures, so
+  // every plan carries its concrete exit line and its full cost in money
+  // and time, not only the category's generic shape.
+  steps.push(
+    `Watch the exit line: ${ctx.name} holds ${ctx.tvlNow} of TVL across ${ctx.chainCount} chain${ctx.chainCount === 1 ? '' : 's'} in this snapshot, so treat a fall below ${ctx.exitTvl} (two thirds of that level) as the signal to unwind within a week.`,
+  );
+  steps.push(
+    `Budget the whole plan at about ${ctx.budget} over ${ctx.weeks} weeks — the ${ctx.amt} starting position, one ${ctx.half} top-up, and fees running at ${ctx.gas} — plus ${ctx.attention} of attention in total.`,
+  );
+  return steps;
 }
 
 const BOARD_SIZE = 200;
 
+/**
+ * The already-trading protocols in each category whose mcap/TVL sits closest
+ * to the category median, as yardstick evidence: the peers a reader sees are
+ * the ones the median actually represents, not the category's outliers.
+ */
+function tradingPeers(protocols: Protocol[]): Map<string, TradingPeer[]> {
+  const grouped = new Map<string, { name: string; mcap: number; ratio: number; tvl: number }[]>();
+  for (const p of protocols) {
+    if (p.mcap_usd === null || p.mcap_usd <= 0 || p.tvl_usd <= 0) continue;
+    const cat = p.category ?? 'Uncategorised';
+    const list = grouped.get(cat) ?? [];
+    list.push({ name: p.name, mcap: p.mcap_usd, ratio: round4(p.mcap_usd / p.tvl_usd), tvl: p.tvl_usd });
+    grouped.set(cat, list);
+  }
+  const peers = new Map<string, TradingPeer[]>();
+  for (const [cat, list] of grouped) {
+    const med = median(list.map((x) => x.ratio));
+    const representative = [...list]
+      .sort((a, b) => Math.abs(Math.log(a.ratio / med)) - Math.abs(Math.log(b.ratio / med)) || b.tvl - a.tvl)
+      .slice(0, 3)
+      .sort((a, b) => b.tvl - a.tvl || a.name.localeCompare(b.name));
+    peers.set(
+      cat,
+      representative.map(({ name, mcap, ratio }) => ({ name, mcap, ratio })),
+    );
+  }
+  return peers;
+}
+
 export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Radar } {
   const table = measureRatios(snapshot.protocols);
+  const peersByCategory = tradingPeers(snapshot.protocols);
   const watchlist = new Set(snapshot.watchlist);
   const candidates = snapshot.protocols.filter(
     (p) => recordsNoToken(p) && !isProductOfTradingToken(p) && p.tvl_usd > 0,
   );
   const scored = candidates.map((p) => {
-    const { ratio, n, global } = ratioFor(p, table);
+    const { ratio, catRatio, n, global } = ratioFor(p, table);
     const gAdj = growthAdjustment(p.change_7d);
     const { adj: aAdj, years } = ageAdjustment(p.listed_at, snapshot.as_of);
     const raw = p.tvl_usd * ratio * gAdj * aAdj;
-    return { p, ratio: round4(ratio), ratioN: n, ratioGlobal: global, gAdj, aAdj, years, raw };
+    return { p, ratio, catRatio, ratioN: n, ratioGlobal: global, gAdj, aAdj, years, raw };
   });
   scored.sort((a, b) => b.raw - a.raw || b.p.tvl_usd - a.p.tvl_usd || a.p.slug.localeCompare(b.p.slug));
   const chosen = new Map<string, (typeof scored)[number]>();
@@ -399,12 +488,14 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
       ch7: s.p.change_7d,
       ageYears: s.years,
       ratio: s.ratio,
+      ratioCat: s.catRatio,
       ratioN: s.ratioN,
       ratioGlobal: s.ratioGlobal,
       gAdj: s.gAdj,
       aAdj: s.aAdj,
       val,
       watch: watchlist.has(s.p.slug),
+      peers: peersByCategory.get(s.p.category ?? 'Uncategorised') ?? [],
       steps: farmSteps(s.p),
     });
   });

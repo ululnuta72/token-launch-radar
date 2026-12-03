@@ -57,4 +57,6 @@ copyTree(join(here, 'screenshots'), join(out, 'screenshots'));
 
 const dossier = buildDossier(out, { text_max_bytes: 65536 });
 writeFileSync(join(out, 'dossier.json'), dossier);
-process.stdout.write(`token radar: ${board.length} rows ranked, dossier ${dossier.length} bytes\n`);
+process.stdout.write(
+  `token radar: ${board.length} rows ranked, watchlist ${snapshot.watchlist.length}/${snapshot.watchlist.length} covered, dossier ${dossier.length} bytes\n`,
+);

@@ -43,7 +43,7 @@
     return '<tr><td>' + esc(y.cat) + '</td><td class="num">' + y.ratio.toFixed(3) + '×</td><td class="num">' + y.n + '</td></tr>';
   }).join('');
   document.getElementById('yard-note').textContent =
-    'Global median across all trading protocols: ' + R.globalRatio.toFixed(3) + '× TVL. Ratios are clamped to 0.02–3.00 so one outlier cannot set a category.';
+    'Global median across all trading protocols: ' + R.globalRatio.toFixed(3) + '× TVL. Each protocol applies its category median shrunk toward that global figure by sample count, and ratios are clamped to 0.02–3.00 so one outlier cannot set a category.';
 
   var cats = [];
   var chains = [];
@@ -117,6 +117,17 @@
     rows.forEach(function (x) { if (x.slug === slug) r = x; });
     if (!r) return;
     var base = r.tvl * r.ratio;
+    var sampleWord = r.ratioN === 1 ? 'trading sample' : 'trading samples';
+    var ratioNote = r.ratioGlobal
+      ? 'global median; ' + esc(r.cat) + ' has no trading sample'
+      : esc(r.cat) + ' median ' + r.ratioCat.toFixed(3) + '× from ' + r.ratioN + ' ' + sampleWord + ', shrunk toward the global median';
+    var peersHtml = r.peers && r.peers.length
+      ? '<h3>Already trading in ' + esc(r.cat) + '</h3><table class="breakdown">' +
+        r.peers.map(function (p) {
+          return '<tr><td>' + esc(p.name) + '</td><td class="num">' + money(p.mcap) + ' mcap · ' + p.ratio.toFixed(3) + '× TVL</td></tr>';
+        }).join('') + '</table>' +
+        '<p class="hint">These protocols already trade and are not ranked; they are the yardstick this row was priced against.</p>'
+      : '<h3>Already trading in ' + esc(r.cat) + '</h3><p class="hint">No protocol in this category records a trading token in the snapshot, so the global yardstick prices this row.</p>';
     detailEl.innerHTML =
       '<h2>' + esc(r.name) + (r.watch ? '<span class="badge">WATCHLIST</span>' : '') + '</h2>' +
       '<div class="meta">Rank #' + r.rank + ' · ' + esc(r.cat) + ' · ' + esc(r.chains.join(', ')) +
@@ -124,12 +135,13 @@
       '<h3>Implied value breakdown</h3>' +
       '<table class="breakdown">' +
       '<tr><td>Total value locked</td><td class="num">' + moneyFull(r.tvl) + '</td></tr>' +
-      '<tr><td>× category ratio (' + (r.ratioGlobal ? 'global median; ' + esc(r.cat) + ' has ' + r.ratioN + ' trading samples' : esc(r.cat) + ', ' + r.ratioN + ' trading samples') + ')</td><td class="num">' + r.ratio.toFixed(3) + '×</td></tr>' +
+      '<tr><td>× category ratio (' + ratioNote + ')</td><td class="num">' + r.ratio.toFixed(3) + '×</td></tr>' +
       '<tr><td>= base value</td><td class="num">' + moneyFull(base) + '</td></tr>' +
       '<tr><td>× growth adjustment (7d ' + (r.ch7 === null ? 'unreported' : (r.ch7 >= 0 ? '+' : '') + r.ch7.toFixed(1) + '%') + ')</td><td class="num">' + r.gAdj.toFixed(3) + '×</td></tr>' +
       '<tr><td>× age adjustment (' + ageText(r.ageYears) + ' with no token recorded)</td><td class="num">' + r.aAdj.toFixed(3) + '×</td></tr>' +
       '<tr class="total"><td>Implied launch value</td><td class="num">' + moneyFull(r.val) + '</td></tr>' +
       '</table>' +
+      peersHtml +
       '<h3>Farm plan</h3><ol class="steps">' +
       r.steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') +
       '</ol>' +
